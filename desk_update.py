@@ -2,7 +2,7 @@
 """Day Trader Desk data updater.
 
 Reads free daily bars from Yahoo Finance's public chart endpoint (no key, no signup),
-ranks a list of US stocks and writes desk-data.json. Load that file in the Day Trader
+ranks US, Hong Kong (.HK) and Australian (.AX) stocks and writes desk-data.json. Load that file in the Day Trader
 Desk page with the "Load data file" button.
 
     python3 desk_update.py                      # built-in list of liquid US stocks
@@ -25,6 +25,24 @@ XOM CVX COP OXY SLB HAL
 WMT COST TGT HD LOW NKE SBUX MCD DIS KO PEP
 BA CAT DE GE LMT RTX F GM RIVN LCID
 SOFI AFRM RBLX SNAP PINS ROKU ABNB DASH""".split()
+
+HK_UNIVERSE = """0700.HK 9988.HK 3690.HK 1810.HK 9999.HK 1211.HK 0005.HK 0939.HK 1398.HK 2318.HK 0388.HK 0941.HK
+0883.HK 1299.HK 2020.HK 0027.HK 0981.HK 1024.HK 9618.HK 9888.HK 2015.HK 9961.HK 0175.HK 2269.HK 6690.HK 0066.HK
+0016.HK 0011.HK 0001.HK 0002.HK 0003.HK 0012.HK 0267.HK 0857.HK 0386.HK 0914.HK 1088.HK 2688.HK 1109.HK 1928.HK
+0288.HK 0669.HK 0992.HK 1093.HK 2382.HK 3968.HK 9633.HK 9866.HK""".split()
+
+AU_UNIVERSE = """BHP.AX CBA.AX CSL.AX NAB.AX WBC.AX ANZ.AX WES.AX MQG.AX FMG.AX TLS.AX WOW.AX GMG.AX RIO.AX TCL.AX ALL.AX
+WDS.AX STO.AX COL.AX XRO.AX REA.AX QBE.AX SUN.AX IAG.AX NST.AX EVN.AX PLS.AX LYC.AX MIN.AX IGO.AX S32.AX ORG.AX
+APA.AX BXB.AX SGP.AX GPT.AX ASX.AX COH.AX RMD.AX SHL.AX PME.AX WTC.AX NXT.AX CPU.AX TNE.AX ALQ.AX JBH.AX HVN.AX
+QAN.AX FLT.AX TPG.AX AGL.AX ILU.AX""".split()
+
+MARKETS = ("US", "HK", "AU")
+CUR = {"US": "$", "HK": "HK$", "AU": "A$"}
+
+
+def market_of(sym):
+    return "HK" if sym.endswith(".HK") else "AU" if sym.endswith(".AX") else "US"
+
 
 UA = "Mozilla/5.0 (compatible; DayTraderDesk/1.0)"
 
@@ -109,7 +127,7 @@ def analyse(sym, name, rows):
     }
 
 
-def build_rows(stats, top):
+def build_rows(stats, top, mkt="US"):
     ok = [s for s in stats if s["rv"] >= 1.2 and 50 <= s["rsi"] <= 75 and s["above20"]]
     ok.sort(key=lambda s: s["rv"], reverse=True)
     out = []
@@ -119,7 +137,7 @@ def build_rows(stats, top):
             bits.append("within 1% of its 20-day high")
         if s["atr"]:
             bits.append("ATR %.2f" % s["atr"])
-        out.append({"t": s["t"], "n": s["n"], "p": s["p"], "c": s["c"], "rv": s["rv"], "atr": s["atr"],
+        out.append({"t": s["t"], "n": s["n"], "m": mkt, "cur": CUR[mkt], "p": s["p"], "c": s["c"], "rv": s["rv"], "atr": s["atr"],
                     "tier": "vol" if s["rv"] >= 2 else "tech", "w": ", ".join(bits) + "."})
     return out
 
@@ -129,7 +147,7 @@ def main():
     ap.add_argument("--tickers", nargs="+")
     ap.add_argument("--file")
     ap.add_argument("--extra", help="file of extra tickers (one per line) added to whatever list is used")
-    ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--top", type=int, default=10, help="names kept per market (US, HK, AU)")
     ap.add_argument("--out", default="desk-data.json")
     ap.add_argument("--offline", help="folder of saved yahoo-<TICKER>.json files (for testing)")
     a = ap.parse_args()
@@ -138,7 +156,7 @@ def main():
     elif a.file:
         syms = [l.split()[0].upper() for l in open(a.file) if l.strip() and not l.startswith("#")]
     else:
-        syms = UNIVERSE
+        syms = UNIVERSE + HK_UNIVERSE + AU_UNIVERSE
     if a.extra and os.path.exists(a.extra):
         syms += [l.split()[0].upper() for l in open(a.extra) if l.strip() and not l.lstrip().startswith("#")]
     syms = list(dict.fromkeys(syms))
@@ -158,13 +176,18 @@ def main():
     if not stats:
         print("No data came back. Check your internet connection; Yahoo Finance may also be rate limiting. Try again in a few minutes.", file=sys.stderr)
         return 1
-    rows = build_rows(stats, a.top)
+    rows, mk = [], {}
+    for m in MARKETS:
+        sub = [x for x in stats if market_of(x["t"]) == m]
+        got = build_rows(sub, a.top, m)
+        rows += got
+        mk[m] = {"universe": len(sub), "passed": len(got)}
     now = datetime.now(timezone.utc)
     quotes = {x["t"]: {"p": x["p"], "c": x["c"], "rv": x["rv"], "atr": x["atr"]} for x in stats}
     doc = {"asof": now.strftime("%Y-%m-%d %H:%M UTC"), "asof_iso": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
            "source": "Yahoo Finance daily bars (free, unofficial, delayed)",
            "universe": len(stats), "screen": "Close above 20-day average, RSI 50 to 75, volume at least 1.2x its 20-day average, ranked by relative volume",
-           "rows": rows, "quotes": quotes}
+           "markets": mk, "rows": rows, "quotes": quotes}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w") as f:
         json.dump(doc, f, indent=1)
