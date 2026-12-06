@@ -1,8 +1,8 @@
 name: Update market data and deploy
 on:
   schedule:
-    # Every 15 minutes, Monday to Friday, 13:00-22:59 UTC (covers US market hours in both summer and winter time).
-    - cron: "*/15 13-22 * * 1-5"
+    # Every 15 minutes from Sunday evening to Friday night UTC, so the Australian, Hong Kong and US sessions are all covered.
+    - cron: "*/15 * * * 0-5"
   workflow_dispatch:
   push:
     branches: [main]
