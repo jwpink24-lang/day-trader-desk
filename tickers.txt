@@ -1,0 +1,5 @@
+# Extra tickers to screen and to price in the calculator, one per line.
+# The built-in list of about 100 liquid US stocks is always included.
+TSLA
+NVDA
+AMD
