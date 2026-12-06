@@ -103,13 +103,23 @@ details.paste{margin-top:12px;border:1px solid var(--line);border-radius:8px;pad
 details.paste summary{cursor:pointer;font-size:13.5px}
 details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font:13px var(--mono);color:var(--ink)}
 .msg{font-size:13px;color:var(--accent);min-height:18px;margin-top:6px}
+.tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.tab{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:13.5px}
+.tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.tab small{opacity:.75;margin-left:4px;font-family:var(--mono)}
+.sel{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mute)}
+.sel select{padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:13px}
 </style>
 <main class="wrap">
 <section class="sec" id="board">
-  <h2>Top 10 to watch</h2>
-  <p class="lede">Screened automatically from free Yahoo Finance daily bars every 15 minutes on US weekdays. Until the first update arrives, the board shows a snapshot of Friday 4 December 2026 movers read from public market pages. Names with 2x or more volume are tagged Volume, the rest Technicals, ranked by relative volume. Treat it as a watchlist for the opening-range scan, not as a list of buys.</p>
+  <h2>Top 10 to watch, by market</h2>
+  <p class="lede">Screened automatically from free Yahoo Finance daily bars for US, Hong Kong and Australian stocks, every 15 minutes on weekdays. Switch the market with the tabs. Until the first update arrives, the board shows a snapshot of Friday 4 December 2026 movers read from public market pages. Names with 2x or more volume are tagged Volume, the rest Technicals, ranked by relative volume. Treat it as a watchlist for the opening-range scan, not as a list of buys.</p>
+  <div class="tabs" id="mkTabs" role="tablist"></div>
   <div class="tools">
-    <label><input type="checkbox" id="volOnly"> Volume 2x or more only</label>
+    <label class="sel">Market <select id="mkSel"><option value="ALL">All</option><option value="US">US</option><option value="HK">Hong Kong</option><option value="AU">Australia</option></select></label>
+    <label class="sel">Volume <select id="volSel"><option value="0">Any</option><option value="1.2">1.2x or more</option><option value="2">2x or more</option><option value="3">3x or more</option></select></label>
+    <label class="sel">Basis <select id="basisSel"><option value="">All</option><option value="vol">Volume</option><option value="tech">Technicals</option><option value="cat">Catalyst</option><option value="move">Move only</option></select></label>
+    <label class="sel">Action <select id="actSel"><option value="size">Size it</option><option value="news">News check</option><option value="entry">Entry timer</option><option value="tm">Time Machine</option><option value="alert">Price alerts</option></select></label>
     <button class="btn" type="button" id="refreshFeed">Refresh now</button><button class="ghost" type="button" id="loadFile">Load a data file</button><input type="file" id="fileIn" accept=".json,.csv,.txt" hidden>
     <span class="mini" id="boardMeta" style="margin:0"></span>
   </div>
@@ -118,7 +128,7 @@ details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;bor
     <tbody id="boardRows"></tbody>
   </table></div>
   <div class="msg" id="boardMsg" role="status"></div>
-  <p class="mini">Screen: close above the 20-day average, RSI between 50 and 75, volume at least 1.2x its 20-day average. Free Yahoo data is unofficial and delayed, so it finds names to look at, not the moment to place an order. Outside US market hours the data stays at the last session. Run /trader-scanner before the open for a live ranking. Not financial advice.</p>
+  <p class="mini">Screen (applied to each market on its own): close above the 20-day average, RSI between 50 and 75, volume at least 1.2x its 20-day average. Free Yahoo data is unofficial and delayed; Hong Kong prices are in HK$ and Australian prices in A$, so it finds names to look at, not the moment to place an order. Outside US market hours the data stays at the last session. Run /trader-scanner before the open for a live ranking. Not financial advice.</p>
   
   <details class="paste"><summary>Use your own list instead</summary>
     <label for="pasteBox" class="mini" style="display:block;margin-top:8px">One per line: ticker, close, day % (close and day % are optional). Paste a scanner or TradingView export.</label>
@@ -340,16 +350,37 @@ details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;bor
   var esc=function(s){return String(s).replace(/[&<>"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]})};
   var tierLabel={vol:'Volume',cat:'Catalyst',move:'Move only',tech:'Technicals'};
   var liveStamp=state.liveStamp||'';
+  var mkOf=function(t){t=String(t||'').toUpperCase();return /\.HK$/.test(t)?'HK':/\.AX$/.test(t)?'AU':'US'};
+  var mk=function(r){return r.m||mkOf(r.t)};
+  var MKN={ALL:'All',US:'US',HK:'Hong Kong',AU:'Australia'},CURS={US:'$',HK:'HK$',AU:'A$'};
+  var curMk=state.mk||'US';
+  function renderTabs(){
+    $('mkTabs').innerHTML=['ALL','US','HK','AU'].map(function(k){
+      var n=board.filter(function(r){return k==='ALL'||mk(r)===k}).length;
+      return '<button class="tab" type="button" role="tab" data-mk="'+k+'" aria-selected="'+(curMk===k)+'">'+MKN[k]+'<small>'+n+'</small></button>'}).join('');
+    $('mkSel').value=curMk;
+  }
+  function setMk(k){curMk=k;state.mk=k;save();renderBoard()}
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-mk]');if(b)setMk(b.getAttribute('data-mk'))});
+  $('mkSel').addEventListener('change',function(){setMk($('mkSel').value)});
+  var ACT={size:'Size it',news:'News check',entry:'Entry timer',tm:'Time Machine',alert:'Price alerts'};
+  function actCmd(a,tk){return {
+    news:'/trader-news Check the news on '+tk+' over the last 12 hours.',
+    entry:'/trader-entry Check '+tk+' for an opening-range breakout entry.',
+    tm:'/trader-timemachine Run the time machine on my '+tk+' plan.',
+    alert:'/trader-alerts Alert me if '+tk+' hits my stop or target.'}[a]}
   function renderBoard(){
-    var rows=board.filter(function(r){return !$('volOnly').checked||(r.rv!=null&&r.rv>=2)});
+    var vmin=parseFloat($('volSel').value)||0,bs=$('basisSel').value,act=$('actSel').value;
+    var rows=board.filter(function(r){return (curMk==='ALL'||mk(r)===curMk)&&(!vmin||(r.rv!=null&&r.rv>=vmin))&&(!bs||r.tier===bs)});
+    renderTabs();
     $('boardRows').innerHTML=rows.map(function(r,i){
       var chg=r.c==null?'—':'<span class="'+(r.c>=0?'up':'dn')+'">'+(r.c>=0?'+':'')+r.c.toFixed(2)+'%</span>';
-      return '<tr><td class="rk">'+(i+1)+'</td><td class="tk"><b>'+esc(r.t)+'</b>'+(r.n?'<small>'+esc(r.n)+'</small>':'')+'</td>'+
-        '<td class="r num">'+(r.p==null?'—':r.p.toFixed(2))+'</td><td class="r num">'+chg+'</td>'+
+      return '<tr><td class="rk">'+(i+1)+'</td><td class="tk"><b>'+esc(r.t)+'</b>'+'<small>'+(r.n?esc(r.n)+' · ':'')+mk(r)+'</small>'+'</td>'+
+        '<td class="r num">'+(r.p==null?'—':(CURS[mk(r)]==='$'?'':'<small style="color:var(--mute)">'+CURS[mk(r)]+' </small>')+r.p.toFixed(2))+'</td><td class="r num">'+chg+'</td>'+
         '<td class="r num">'+(r.rv==null?'—':(r.rv>=10?'about 10x':r.rv.toFixed(1)+'x'))+'</td>'+
         '<td class="nt">'+esc(r.w)+'</td><td><span class="pill '+r.tier+'">'+tierLabel[r.tier]+'</span></td>'+
-        '<td><button class="ghost" type="button" data-load="'+esc(r.t)+'">Size it</button></td></tr>';
-    }).join('')||'<tr><td colspan="8">No names with volume data match. Untick the filter.</td></tr>';
+        '<td><button class="ghost" type="button" data-load="'+esc(r.t)+'">'+ACT[act]+'</button></td></tr>';
+    }).join('')||'<tr><td colspan="8">No names match these filters in this market. Loosen Volume or Basis, or try another tab.</td></tr>';
     $('boardMeta').textContent=custom?(liveStamp||'Your list ('+board.length+' names)'):'Snapshot: Friday 4 December 2026 session';
     $('tickerList').innerHTML=board.map(function(r){return '<option value="'+esc(r.t)+'"></option>'}).join('');
   }
@@ -359,12 +390,14 @@ details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;bor
     if(r.p!=null){
       var stp=r.atr?r.p-r.atr:r.p*0.98;
       $('entry').value=r.p.toFixed(2);$('stop').value=(Math.round(stp*100)/100).toFixed(2);
-      $('boardMsg').textContent=r.t+' loaded: entry set to the last close and a placeholder stop '+(r.atr?'one ATR':'2%')+' below it. Replace both with your real entry and stop from /trader-entry and /trader-exit.'}
+      $('boardMsg').textContent=r.t+' loaded ('+CURS[mk(r)]+' prices; set Account and Max loss in the same currency): entry set to the last close and a placeholder stop '+(r.atr?'one ATR':'2%')+' below it. Replace both with your real entry and stop from /trader-entry and /trader-exit.'}
     else{$('boardMsg').textContent=r.t+' loaded. My sources gave no close for it, so type the entry and stop yourself.'}
     save();compute();$('calc').scrollIntoView({behavior:'smooth',block:'start'});
   }
-  document.addEventListener('click',function(e){var b=e.target.closest('[data-load]');if(b)loadRow(b.getAttribute('data-load'))});
-  $('volOnly').addEventListener('change',renderBoard);
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-load]');if(!b)return;var a=$('actSel').value,sym=b.getAttribute('data-load');
+    if(a==='size'){loadRow(sym);return}
+    var cmd=actCmd(a,sym);copy(cmd,b);$('boardMsg').textContent='Copied: '+cmd+'  Paste it in your Claude chat. The trader skills read US data best, so HK and AU names may return less.'});
+  ['volSel','basisSel','actSel'].forEach(function(i){$(i).addEventListener('change',renderBoard)});
   $('usePaste').addEventListener('click',function(){
     var out=[];
     $('pasteBox').value.split(/\r?\n/).forEach(function(line){
@@ -387,9 +420,9 @@ details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;bor
       if(d&&Array.isArray(d.rows)){
         var n=function(x){x=parseFloat(x);return isFinite(x)?x:null};
         var ok={vol:1,tech:1,cat:1,move:1};
-        var rows=d.rows.map(function(r){return {t:String(r.t||'').toUpperCase().slice(0,8),n:String(r.n||''),p:n(r.p),c:n(r.c),rv:n(r.rv),atr:n(r.atr),tier:ok[r.tier]?r.tier:'move',w:String(r.w||'')}}).filter(function(r){return r.t});
+        var rows=d.rows.map(function(r){return {t:String(r.t||'').toUpperCase().slice(0,10),m:r.m||mkOf(r.t),n:String(r.n||''),p:n(r.p),c:n(r.c),rv:n(r.rv),atr:n(r.atr),tier:ok[r.tier]?r.tier:'move',w:String(r.w||'')}}).filter(function(r){return r.t});
         if(!rows.length){$('boardMsg').textContent='The file loaded, but no stock passed the screen. Try again after the next trading session, or screen a list of your own.';return}
-        board=rows.slice(0,20);custom=true;liveStamp='From your data file, '+(d.asof||'date unknown')+' ('+(d.source||'source unknown')+')';
+        board=rows.slice(0,40);custom=true;liveStamp='From your data file, '+(d.asof||'date unknown')+' ('+(d.source||'source unknown')+')';
         state.board=board;state.liveStamp=liveStamp;save();renderBoard();
         $('boardMsg').textContent='Loaded '+rows.length+' names'+(d.universe?' from '+d.universe+' screened stocks':'')+'. '+(d.screen?d.screen+'.':'');
       }else{$('pasteBox').value=txt;$('usePaste').click()}
@@ -401,12 +434,12 @@ details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;bor
   var feedDoc=null,quotes=state.quotes||{};
   function ago(iso){var m=Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000));
     if(m<2)return 'just now';if(m<90)return m+' min ago';var h=Math.round(m/60);return h<48?h+' h ago':Math.round(h/24)+' days ago'}
-  function stampText(){return feedDoc?('Auto feed from Yahoo Finance, updated '+ago(feedDoc.asof_iso)+' ('+feedDoc.universe+' stocks screened)'):''}
+  function stampText(){return feedDoc?('Auto feed from Yahoo Finance, updated '+ago(feedDoc.asof_iso)+' ('+feedDoc.universe+' stocks screened'+(feedDoc.markets?': '+['US','HK','AU'].map(function(k){return feedDoc.markets[k]?k+' '+feedDoc.markets[k].universe:''}).filter(Boolean).join(', '):'')+')'):''}
   function applyFeed(d){
     var n=function(x){x=parseFloat(x);return isFinite(x)?x:null},ok={vol:1,tech:1,cat:1,move:1};
-    var rows=(d.rows||[]).map(function(r){return {t:String(r.t||'').toUpperCase().slice(0,8),n:String(r.n||''),p:n(r.p),c:n(r.c),rv:n(r.rv),atr:n(r.atr),tier:ok[r.tier]?r.tier:'tech',w:String(r.w||'')}}).filter(function(r){return r.t});
+    var rows=(d.rows||[]).map(function(r){return {t:String(r.t||'').toUpperCase().slice(0,10),m:r.m||mkOf(r.t),n:String(r.n||''),p:n(r.p),c:n(r.c),rv:n(r.rv),atr:n(r.atr),tier:ok[r.tier]?r.tier:'tech',w:String(r.w||'')}}).filter(function(r){return r.t});
     feedDoc=d;quotes=d.quotes||{};state.quotes=quotes;
-    if(rows.length){board=rows.slice(0,10);custom=true;liveStamp=stampText();state.board=board;state.liveStamp=liveStamp;save();renderBoard()}
+    if(rows.length){board=rows.slice(0,40);custom=true;liveStamp=stampText();state.board=board;state.liveStamp=liveStamp;save();renderBoard()}
     else{$('boardMeta').textContent=stampText()+', no stock passed the screen';$('boardMsg').textContent='Nothing passed the screen at the last update. That is normal on a quiet or falling market.'}
     var age=(Date.now()-new Date(d.asof_iso).getTime())/3600000;
     $('boardMeta').style.color=age>26?'var(--bad)':'';
