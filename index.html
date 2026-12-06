@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day Trader Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a trading desk. Inputs and sizing math on top, the eight-step trade pipeline below, side tools last. */
+:root{
+  --bg:#f3f4f1; --panel:#ffffff; --ink:#16191d; --mute:#5d646c; --line:#d9dcd6;
+  --accent:#1f4fd8; --accent-ink:#ffffff; --accent-soft:#e6ecfb;
+  --good:#17754a; --good-soft:#e2f3ea; --bad:#b3261e; --bad-soft:#fbe7e5; --warn:#8a5a00; --warn-soft:#fbf0d9;
+  --display:'Fraunces',Georgia,serif; --body:'IBM Plex Sans',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12151a; --panel:#1a1f26; --ink:#e8ebee; --mute:#9aa3ad; --line:#2b323b;
+  --accent:#7aa2ff; --accent-ink:#0c1220; --accent-soft:#1d2a47;
+  --good:#5fd39a; --good-soft:#15291f; --bad:#ff8a80; --bad-soft:#3a1d1b; --warn:#f0c060; --warn-soft:#33290f; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#12151a; --panel:#1a1f26; --ink:#e8ebee; --mute:#9aa3ad; --line:#2b323b;
+  --accent:#7aa2ff; --accent-ink:#0c1220; --accent-soft:#1d2a47;
+  --good:#5fd39a; --good-soft:#15291f; --bad:#ff8a80; --bad-soft:#3a1d1b; --warn:#f0c060; --warn-soft:#33290f; color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);padding:0 0 64px}
+h1,h2,h3{text-wrap:balance;margin:0}
+.wrap{max-width:1080px;margin:0 auto;padding:0 18px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding:28px 0 18px;border-bottom:1px solid var(--line);margin-bottom:22px}
+.top h1{font:600 clamp(28px,5vw,40px)/1.1 var(--display);letter-spacing:-.01em}
+.top p{margin:8px 0 0;color:var(--mute);max-width:68ch}
+.note{margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--warn);background:var(--panel);border-radius:6px;font-size:13.5px;color:var(--mute);max-width:80ch}
+.note b{color:var(--ink)}
+</style>
+<header class="top"><div class="wrap">
+  <h1>Day Trader Desk</h1>
+  <p>One long-side day trade, start to finish: a screened Top 10 board, the sizing math, and a card for each of the eleven skills that copies its command for your Claude chat.</p>
+  <div class="note"><b>What runs where.</b> The board and the price lookup read an automatic feed of free Yahoo Finance data, refreshed every 15 minutes on US weekdays. The calculator mirrors the exit, budget and risk rules so you can size a trade before you ask. News, the Time Machine and orders run in your Claude chat with the trader skills. Paper trading is the default and nothing here is financial advice.</div>
+</div></header>
+
+<style>
+.sec{margin:0 0 30px}
+.sec>h2{font:600 22px/1.2 var(--display);margin-bottom:4px}
+.sec>.lede{margin:0 0 14px;color:var(--mute);max-width:70ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.calc{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:16px}
+@media (max-width:820px){.calc{grid-template-columns:minmax(0,1fr)}}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f label{font-size:12px;color:var(--mute);letter-spacing:.02em}
+.f input,.f select{width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-family:var(--mono);font-size:14px}
+.f input:focus-visible{border-color:var(--accent)}
+.grp{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:16px 0 8px;font-weight:600}
+.grp:first-child{margin-top:0}
+.verdict{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;font-weight:600;margin-bottom:12px}
+.verdict.pass{background:var(--good-soft);color:var(--good)}
+.verdict.block{background:var(--bad-soft);color:var(--bad)}
+.verdict small{font-weight:400;color:var(--ink);opacity:.8;margin-left:auto;text-align:right}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-bottom:12px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stat span{display:block;font-size:11.5px;color:var(--mute)}
+.stat b{font:500 18px var(--mono)}
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
+.checks li{display:flex;gap:8px;align-items:baseline;font-size:13.5px}
+.checks .tag{flex:none;width:44px;text-align:center;font:500 11px var(--mono);padding:1px 0;border-radius:4px}
+.checks .ok .tag{background:var(--good-soft);color:var(--good)}
+.checks .no .tag{background:var(--bad-soft);color:var(--bad)}
+.ticket{margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-x:auto}
+.src{font-size:12px;color:var(--mute);margin-top:8px}
+</style>
+<style>
+.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.tools label{display:flex;gap:6px;align-items:center;font-size:13.5px;color:var(--mute);cursor:pointer}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:720px;font-size:14px}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-weight:600;white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+td.rk{font:500 13px var(--mono);color:var(--mute);width:34px}
+td.tk b{font:600 15px var(--mono)}
+td.tk small{display:block;color:var(--mute);font-size:12px}
+.up{color:var(--good)} .dn{color:var(--bad)}
+.pill{display:inline-block;font:500 11px var(--mono);padding:2px 7px;border-radius:999px;white-space:nowrap}
+.pill.vol{background:var(--good-soft);color:var(--good)}
+.pill.cat,.pill.tech{background:var(--accent-soft);color:var(--accent)}
+.pill.move{background:var(--warn-soft);color:var(--warn)}
+td.nt{color:var(--mute);min-width:200px}
+.mini{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:90ch}
+details.paste{margin-top:12px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--panel)}
+details.paste summary{cursor:pointer;font-size:13.5px}
+details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font:13px var(--mono);color:var(--ink)}
+.msg{font-size:13px;color:var(--accent);min-height:18px;margin-top:6px}
+</style>
+<main class="wrap">
+<section class="sec" id="board">
+  <h2>Top 10 to watch</h2>
+  <p class="lede">Screened automatically from free Yahoo Finance daily bars every 15 minutes on US weekdays. Until the first update arrives, the board shows a snapshot of Friday 4 December 2026 movers read from public market pages. Names with 2x or more volume are tagged Volume, the rest Technicals, ranked by relative volume. Treat it as a watchlist for the opening-range scan, not as a list of buys.</p>
+  <div class="tools">
+    <label><input type="checkbox" id="volOnly"> Volume 2x or more only</label>
+    <button class="btn" type="button" id="refreshFeed">Refresh now</button><button class="ghost" type="button" id="loadFile">Load a data file</button><input type="file" id="fileIn" accept=".json,.csv,.txt" hidden>
+    <span class="mini" id="boardMeta" style="margin:0"></span>
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>#</th><th>Ticker</th><th class="r">Close</th><th class="r">Day</th><th class="r">Volume vs avg</th><th>Why it is here</th><th>Basis</th><th></th></tr></thead>
+    <tbody id="boardRows"></tbody>
+  </table></div>
+  <div class="msg" id="boardMsg" role="status"></div>
+  <p class="mini">Screen: close above the 20-day average, RSI between 50 and 75, volume at least 1.2x its 20-day average. Free Yahoo data is unofficial and delayed, so it finds names to look at, not the moment to place an order. Outside US market hours the data stays at the last session. Run /trader-scanner before the open for a live ranking. Not financial advice.</p>
+  
+  <details class="paste"><summary>Use your own list instead</summary>
+    <label for="pasteBox" class="mini" style="display:block;margin-top:8px">One per line: ticker, close, day % (close and day % are optional). Paste a scanner or TradingView export.</label>
+    <textarea id="pasteBox" spellcheck="false" placeholder="NVDA 138.81 -7.8&#10;AMD 142.10 -4.1"></textarea>
+    <div class="tools" style="margin-top:8px"><button class="btn" type="button" id="usePaste">Use my list</button><button class="ghost" type="button" id="useSnap">Back to the snapshot</button></div>
+  </details>
+</section>
+
+<section class="sec" id="calc">
+  <h2>Size the trade</h2>
+  <p class="lede">Works for any ticker. Pick one from the board above or type your own. The starting numbers are a worked example (Tesla, 19 October 2026, from the Day Trader skill's README), so replace them.</p>
+  <div class="calc">
+    <div class="card">
+      <div class="grp">Trade</div>
+      <div class="grid2">
+        <div class="f"><label for="ticker">Ticker</label><input id="ticker" value="TSLA" list="tickerList" autocapitalize="characters" spellcheck="false"><datalist id="tickerList"></datalist></div>
+        <div class="f"><label for="entry">Entry price</label><input id="entry" type="number" step="0.01" value="364.18"></div>
+        <div class="f"><label for="stop">Stop price</label><input id="stop" type="number" step="0.01" value="358.32"></div>
+        <div class="f"><label for="targetR">Target in R</label><input id="targetR" type="number" step="0.5" min="0.5" value="1"></div>
+        <div class="f"><label for="entryTime">Entry time (New York)</label><input id="entryTime" type="time" value="10:15"></div>
+      </div>
+      <div class="tools" style="margin-top:10px"><button class="ghost" id="liveQuote" type="button">Get latest price</button></div>
+      <div class="msg" id="quoteMsg" role="status"></div>
+      <div class="grp">Your budget</div>
+      <div class="grid2">
+        <div class="f"><label for="account">Account ($)</label><input id="account" type="number" step="100" value="5000"></div>
+        <div class="f"><label for="maxLoss">Max loss per trade ($)</label><input id="maxLoss" type="number" step="5" value="50"></div>
+        <div class="f"><label for="capPct">Position cap (% of account)</label><input id="capPct" type="number" step="5" value="80"></div>
+        <div class="f"><label for="maxOrder">Max order ($)</label><input id="maxOrder" type="number" step="100" value="3500"></div>
+        <div class="f"><label for="bufPct">Cash buffer (%)</label><input id="bufPct" type="number" step="1" value="10"></div>
+      </div>
+      <div class="grp">Your rules</div>
+      <div class="grid2">
+        <div class="f"><label for="minRR">Minimum reward:risk</label><input id="minRR" type="number" step="0.25" value="1"></div>
+        <div class="f"><label for="dayLimit">Daily loss limit ($)</label><input id="dayLimit" type="number" step="10" value="150"></div>
+        <div class="f"><label for="riskedToday">Already risked today ($)</label><input id="riskedToday" type="number" step="5" value="0"></div>
+        <div class="f"><label for="maxTrades">Trades per day</label><input id="maxTrades" type="number" step="1" value="3"></div>
+        <div class="f"><label for="tradesToday">Trades taken today</label><input id="tradesToday" type="number" step="1" value="0"></div>
+        <div class="f"><label for="winStart">Entry window opens</label><input id="winStart" type="time" value="09:45"></div>
+        <div class="f"><label for="winEnd">Entry window closes</label><input id="winEnd" type="time" value="15:30"></div>
+      </div>
+    </div>
+    <div class="card" aria-live="polite">
+      <div id="verdict" class="verdict"></div>
+      <div class="stats" id="stats"></div>
+      <ul class="checks" id="checks"></ul>
+      <div class="ticket" id="ticket"></div>
+      <p class="src">The real PASS or BLOCK comes from /trader-risk in your chat, and only an order that passed there reaches /trader-broker. This panel is for planning.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.prog{display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.bar{display:flex;gap:4px;flex:1;min-width:200px}
+.bar i{flex:1;height:8px;border-radius:3px;background:var(--line)}
+.bar i.on{background:var(--accent)}
+.prog b{font:500 13px var(--mono)}
+.ghost{background:transparent;border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;font-size:13px}
+.ghost:hover{border-color:var(--accent);color:var(--accent)}
+.steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+.step{display:flex;flex-direction:column;gap:8px;position:relative}
+.step.done{border-color:var(--good)}
+.step .head{display:flex;align-items:baseline;gap:10px}
+.step .n{flex:none;font:500 13px var(--mono);color:var(--accent-ink);background:var(--accent);width:24px;height:24px;border-radius:50%;display:grid;place-items:center}
+.step .n.side{background:var(--mute)}
+.step h3{font:600 17px/1.2 var(--display)}
+.step .cmd{margin-left:auto;font:500 12px var(--mono);color:var(--accent)}
+.step p{margin:0;font-size:14px;color:var(--mute)}
+.io{font-size:12px;color:var(--mute);font-family:var(--mono)}
+.prompt{font:12.5px/1.45 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;word-break:break-word}
+.row{display:flex;gap:8px;margin-top:auto;flex-wrap:wrap}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:6px;padding:7px 12px;cursor:pointer;font-weight:500;font-size:13.5px}
+.btn:hover{filter:brightness(1.08)}
+.chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);cursor:pointer;margin-left:auto}
+.gates{margin:2px 0 0;padding:8px 10px;background:var(--warn-soft);color:var(--ink);border-radius:6px;font-size:12.5px}
+.gates b{color:var(--warn)}
+</style>
+<section class="sec" id="pipe">
+  <h2>The trade, step by step</h2>
+  <p class="lede">Work left to right through the cards. Each skill reads what the one before it wrote to the <span class="num">trader/</span> folder in your project. Copy a command, paste it in the chat, then tick the step.</p>
+  <div class="prog"><div class="bar" id="bar"></div><b id="count"></b><button class="ghost" id="reset" type="button">Start a new day</button></div>
+  <div class="steps" id="steps"></div>
+</section>
+
+<section class="sec" id="side">
+  <h2>Around the trade</h2>
+  <p class="lede">Alerts watch an open trade. The other two run before you trade a name, on a schedule or whenever you are curious.</p>
+  <div class="steps" id="sidesteps"></div>
+</section>
+</main>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var money=function(n){return isFinite(n)?'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'n/a'};
+  var ids=['ticker','entry','stop','targetR','entryTime','account','maxLoss','capPct','maxOrder','bufPct','minRR','dayLimit','riskedToday','maxTrades','tradesToday','winStart','winEnd'];
+  var KEY='day-trader-desk-v1', state={vals:{},done:{}};
+  try{var s=JSON.parse(localStorage.getItem(KEY)||'null'); if(s){state=s; ids.forEach(function(i){if(state.vals&&state.vals[i]!=null)$(i).value=state.vals[i]})}}catch(e){}
+  function save(){try{state.vals={};ids.forEach(function(i){state.vals[i]=$(i).value});localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+  var v=function(i){return parseFloat($(i).value)};
+  var mins=function(t){var p=(t||'').split(':');return p.length==2?(+p[0])*60+(+p[1]):NaN};
+  var calc={};
+
+  function compute(){
+    var entry=v('entry'),stop=v('stop'),R=v('targetR'),acct=v('account'),maxLoss=v('maxLoss');
+    var risk=entry-stop, target=Math.round((entry+R*risk)*100)/100;
+    var lim=[
+      ['max loss per trade',Math.floor(maxLoss/risk)],
+      ['position cap',Math.floor(acct*v('capPct')/100/entry)],
+      ['max order',Math.floor(v('maxOrder')/entry)],
+      ['cash after buffer',Math.floor(acct*(1-v('bufPct')/100)/entry)]
+    ];
+    var best=lim[0];lim.forEach(function(l){if(l[1]<best[1])best=l});
+    var shares=risk>0&&isFinite(best[1])?Math.max(0,best[1]):0;
+    var lossStop=shares*risk, value=shares*entry, rr=risk>0?(target-entry)/risk:NaN;
+    var t=mins($('entryTime').value),ws=mins($('winStart').value),we=mins($('winEnd').value);
+    var checks=[
+      [risk>0,'Stop is below the entry','Stop must sit under the entry for a long trade.'],
+      [target>entry,'Target is above the entry','Target must sit over the entry.'],
+      [shares>=1,'At least one whole share fits',risk>0?'Stop is too far for your limits: '+best[0]+' allows 0 shares.':'No share count without a valid stop.'],
+      [lossStop<=maxLoss+1e-9,'Loss at the stop is within your max loss',money(lossStop)+' is over '+money(maxLoss)+'.'],
+      [rr>=v('minRR')-1e-9,'Reward:risk meets your minimum','Reward:risk is '+(isFinite(rr)?rr.toFixed(2):'n/a')+', your minimum is '+v('minRR')+'.'],
+      [v('riskedToday')+lossStop<=v('dayLimit')+1e-9,'Day total stays inside the daily loss limit','Day total would be '+money(v('riskedToday')+lossStop)+' against '+money(v('dayLimit'))+'.'],
+      [v('tradesToday')<v('maxTrades'),'Under the trades-per-day limit','You already took '+v('tradesToday')+' of '+v('maxTrades')+' trades.'],
+      [t>=ws&&t<=we,'Entry time is inside your window','Entry time falls outside '+$('winStart').value+' to '+$('winEnd').value+'.'],
+      [value<=acct*v('capPct')/100+1e-9&&value<=v('maxOrder')+1e-9,'Position fits the cap and the max order','Position is '+money(value)+'.']
+    ];
+    calc={risk:risk,target:target,shares:shares,value:value,lossStop:lossStop,rr:rr,best:best,checks:checks,entry:entry,stop:stop};
+    render();
+  }
+
+  function render(){
+    var c=calc,fails=c.checks.filter(function(x){return !x[0]});
+    var vd=$('verdict');vd.className='verdict '+(fails.length?'block':'pass');
+    vd.innerHTML=(fails.length?'BLOCK':'PASS')+'<small>'+(fails.length?fails.length+' rule'+(fails.length>1?'s':'')+' failed':'All '+c.checks.length+' rules hold')+'</small>';
+    var st=[['Risk per share',money(c.risk)],['Target price',money(c.target)],['Shares',String(c.shares)],['Position',money(c.value)],['Loss at stop',money(c.lossStop)],['Reward:risk',isFinite(c.rr)?c.rr.toFixed(2):'n/a']];
+    $('stats').innerHTML=st.map(function(s){return '<div class="stat"><span>'+s[0]+'</span><b>'+s[1]+'</b></div>'}).join('');
+    $('checks').innerHTML=c.checks.map(function(x){return '<li class="'+(x[0]?'ok':'no')+'"><span class="tag">'+(x[0]?'PASS':'FAIL')+'</span><span>'+(x[0]?x[1]:x[2])+'</span></li>'}).join('');
+    var tk=($('ticker').value||'TICKER').toUpperCase().trim();
+    $('ticket').textContent=c.shares>0&&c.risk>0
+      ?'BUY '+c.shares+' '+tk+', market, good for today\nstop-loss    '+c.stop.toFixed(2)+'\ntake-profit  '+c.target.toFixed(2)+'\nmax loss about '+money(c.lossStop)+' if the stop fills at '+c.stop.toFixed(2)+'\nsized by: '+c.best[0]
+      :'No order. '+(c.risk>0?'Nothing fits your limits.':'Set a stop below the entry.');
+    renderPrompts();
+  }
+
+  var tkr=function(){return ($('ticker').value||'TSLA').toUpperCase().trim()};
+  var flow=[
+    {c:'/trader-scanner',t:'Chart Scanner',d:'Scans about 5,900 US stocks for opening-range breakouts, bull flags and oversold bounces, then writes your watchlist.',io:'writes trader/watchlist.json',p:function(){return '/trader-scanner Run the opening-range breakout scan at '+$('entryTime').value+' New York time and build my watchlist.'}},
+    {c:'/trader-news',t:'News Monitor',d:'Headlines and SEC 8-Ks per ticker, tagged, newest first, with how far each stock sits from yesterday’s close.',io:'reads watchlist.json',p:function(){return '/trader-news Check the news on '+tkr()+' over the last 12 hours.'}},
+    {c:'/trader-entry',t:'Entry Timer',d:'Watches the setup bar by bar and calls the first 5-minute close above the opening range. Long side only; it never places an order.',io:'writes trader/entry.json',p:function(){return '/trader-entry Check '+tkr()+' for an opening-range breakout entry.'}},
+    {c:'/trader-exit',t:'Exit Planner',d:'Sets the stop (opening-range midpoint by default) and the target before you enter. Refuses a stop at or above the entry.',io:'writes trader/plan.json',p:function(){return '/trader-exit Plan my exit for '+tkr()+': stop at the opening-range midpoint, target '+v('targetR')+'R.'}},
+    {c:'/trader-timemachine',t:'Time Machine',d:'Replays the rest of the day 10,000 times from the stock’s own 5-minute bars and re-runs the rule on every past session. Gives odds and a plain verdict.',io:'reads plan.json',p:function(){return '/trader-timemachine Run the time machine on my '+tkr()+' plan.'}},
+    {c:'/trader-budget',t:'Budget Manager',d:'Finds the whole shares that fit your max loss, position cap, max order and cash, and writes one bracket order.',io:'writes trader/orders.json',p:function(){return '/trader-budget I have $'+v('account')+' and want to risk $'+v('maxLoss')+' a trade. Size my '+tkr()+' plan.'}},
+    {c:'/trader-risk',t:'Risk Manager',d:'Checks the order against your limits and prints PASS or BLOCK with the reason. Getting out is never blocked by a day limit.',io:'writes trader/state/risk.json',p:function(){return '/trader-risk Check my order.'}},
+    {c:'/trader-broker',t:'Order Executor',d:'Shows the ticket in plain words, records your yes, then Claude’s Allow once card asks again. Paper account by default.',io:'reads orders.json, risk.json',gates:true,p:function(){return '/trader-broker Show my ticket.'}}
+  ];
+  var side=[
+    {c:'/trader-alerts',t:'Price Alerts',d:'Rings on your stop, your target and flat-by-close (3:55 PM New York). Knows NYSE hours, holidays and early closes.',io:'reads plan.json',p:function(){return '/trader-alerts Add alerts from my plan.'}},
+    {c:'/trader-analyst',t:'Earnings Analyst',d:'Reads reported numbers from SEC EDGAR and sums up what changed quarter by quarter. Run it before trading a name near earnings.',io:'reads SEC EDGAR',p:function(){return '/trader-analyst How did '+tkr()+' earnings look?'}},
+    {c:'/trader-pelosi',t:'Pelosi Tracker',d:'Reads the House Clerk’s trade disclosures as they are filed and flags trades in stocks you hold.',io:'reads House Clerk filings',p:function(){return '/trader-pelosi What is Pelosi buying?'}}
+  ];
+
+  function cardHtml(o,i,isSide){
+    var key=o.c.slice(1);
+    return '<article class="card step'+(state.done[key]?' done':'')+'" data-key="'+key+'">'+
+      '<div class="head"><span class="n'+(isSide?' side':'')+'">'+(isSide?'+':(i+1))+'</span><h3>'+o.t+'</h3><span class="cmd">'+o.c+'</span></div>'+
+      '<p>'+o.d+'</p><div class="io">'+o.io+'</div>'+
+      (o.gates?'<div class="gates"><b>Three gates, every order:</b> a PASS from /trader-risk today, your typed yes for that one order, then your click on Allow once.</div>':'')+
+      '<div class="prompt" data-p="'+i+'" data-side="'+(isSide?1:0)+'"></div>'+
+      '<div class="row"><button class="btn" type="button" data-copy="'+i+'" data-side="'+(isSide?1:0)+'">Copy command</button>'+
+      (isSide?'':'<label class="chk"><input type="checkbox" data-done="'+key+'"'+(state.done[key]?' checked':'')+'> Done today</label>')+'</div></article>';
+  }
+  function build(){
+    $('steps').innerHTML=flow.map(function(o,i){return cardHtml(o,i,false)}).join('');
+    $('sidesteps').innerHTML=side.map(function(o,i){return cardHtml(o,i,true)}).join('');
+    renderPrompts();progress();
+  }
+  function renderPrompts(){
+    document.querySelectorAll('.prompt').forEach(function(el){
+      var list=el.getAttribute('data-side')==='1'?side:flow;el.textContent=list[+el.getAttribute('data-p')].p();
+    });
+  }
+  function progress(){
+    var n=flow.filter(function(o){return state.done[o.c.slice(1)]}).length;
+    $('bar').innerHTML=flow.map(function(o){return '<i class="'+(state.done[o.c.slice(1)]?'on':'')+'"></i>'}).join('');
+    $('count').textContent=n+' of '+flow.length+' steps done';
+  }
+  function copy(text,btn){
+    var ok=function(){var o=btn.textContent;btn.textContent='Copied';setTimeout(function(){btn.textContent=o},1400)};
+    var fb=function(){var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();try{document.execCommand('copy');ok()}catch(e){btn.textContent='Select the text and copy'}document.body.removeChild(ta)};
+    try{navigator.clipboard.writeText(text).then(ok,fb)}catch(e){fb()}
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-copy]');
+    if(b){var list=b.getAttribute('data-side')==='1'?side:flow;copy(list[+b.getAttribute('data-copy')].p(),b)}
+  });
+  document.addEventListener('change',function(e){
+    var k=e.target.getAttribute&&e.target.getAttribute('data-done');
+    if(k){state.done[k]=e.target.checked;e.target.closest('.step').classList.toggle('done',e.target.checked);save();progress()}
+  });
+  $('reset').addEventListener('click',function(){state.done={};save();build();$('tradesToday').value=$('tradesToday').value;compute()});
+  ids.forEach(function(i){$(i).addEventListener('input',function(){save();compute()})});
+
+  /* ---- Market board: a dated snapshot of Friday 4 Dec 2026, or the viewer's own pasted list ---- */
+  var SNAP=[
+    {t:'S',n:'SentinelOne',p:31.89,c:19.98,rv:3.8,tier:'vol',w:'Third-quarter beat, raised guidance and a new buyback.'},
+    {t:'DOCU',n:'Docusign',p:88.28,c:15.07,rv:3.3,tier:'vol',w:'Third-quarter revenue growth accelerated and beat estimates.'},
+    {t:'ATRC',n:'AtriCure',p:66.02,c:23.89,rv:2.0,tier:'vol',w:'Biggest gainer on the list. I did not find the reason in the sources I read.'},
+    {t:'ALVO',n:'Alvotech',p:4.21,c:19.26,rv:10,tier:'vol',w:'Low price, so expect wide spreads and small size.'},
+    {t:'TTAN',n:'ServiceTitan',p:null,c:8.08,rv:null,tier:'cat',w:'Third-quarter beat and a raised fiscal 2027 sales outlook.'},
+    {t:'VSXY',n:'Victoria’s Secret',p:null,c:9.62,rv:null,tier:'cat',w:'UBS upgrade to buy, despite a third-quarter EPS miss.'},
+    {t:'ETON',n:'Eton Pharmaceuticals',p:null,c:null,rv:null,tier:'cat',w:'Trend signal: RSI 68, relative-strength rank 99, up 39% in a month.'},
+    {t:'FTNT',n:'Fortinet',p:null,c:8.31,rv:null,tier:'move',w:'No announcement found; coverage calls it likely flow-driven.'},
+    {t:'CSCO',n:'Cisco',p:null,c:8.58,rv:null,tier:'move',w:'Gained 8.58% on a day most of tech fell. No catalyst read.'},
+    {t:'ACN',n:'Accenture',p:260.54,c:4.34,rv:null,tier:'move',w:'Up 33.7% over three months.'}
+  ];
+  var board=SNAP, custom=false;
+  var esc=function(s){return String(s).replace(/[&<>"']/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]})};
+  var tierLabel={vol:'Volume',cat:'Catalyst',move:'Move only',tech:'Technicals'};
+  var liveStamp=state.liveStamp||'';
+  function renderBoard(){
+    var rows=board.filter(function(r){return !$('volOnly').checked||(r.rv!=null&&r.rv>=2)});
+    $('boardRows').innerHTML=rows.map(function(r,i){
+      var chg=r.c==null?'—':'<span class="'+(r.c>=0?'up':'dn')+'">'+(r.c>=0?'+':'')+r.c.toFixed(2)+'%</span>';
+      return '<tr><td class="rk">'+(i+1)+'</td><td class="tk"><b>'+esc(r.t)+'</b>'+(r.n?'<small>'+esc(r.n)+'</small>':'')+'</td>'+
+        '<td class="r num">'+(r.p==null?'—':r.p.toFixed(2))+'</td><td class="r num">'+chg+'</td>'+
+        '<td class="r num">'+(r.rv==null?'—':(r.rv>=10?'about 10x':r.rv.toFixed(1)+'x'))+'</td>'+
+        '<td class="nt">'+esc(r.w)+'</td><td><span class="pill '+r.tier+'">'+tierLabel[r.tier]+'</span></td>'+
+        '<td><button class="ghost" type="button" data-load="'+esc(r.t)+'">Size it</button></td></tr>';
+    }).join('')||'<tr><td colspan="8">No names with volume data match. Untick the filter.</td></tr>';
+    $('boardMeta').textContent=custom?(liveStamp||'Your list ('+board.length+' names)'):'Snapshot: Friday 4 December 2026 session';
+    $('tickerList').innerHTML=board.map(function(r){return '<option value="'+esc(r.t)+'"></option>'}).join('');
+  }
+  function loadRow(sym){
+    var r=board.filter(function(x){return x.t===sym})[0];if(!r)return;
+    $('ticker').value=r.t;
+    if(r.p!=null){
+      var stp=r.atr?r.p-r.atr:r.p*0.98;
+      $('entry').value=r.p.toFixed(2);$('stop').value=(Math.round(stp*100)/100).toFixed(2);
+      $('boardMsg').textContent=r.t+' loaded: entry set to the last close and a placeholder stop '+(r.atr?'one ATR':'2%')+' below it. Replace both with your real entry and stop from /trader-entry and /trader-exit.'}
+    else{$('boardMsg').textContent=r.t+' loaded. My sources gave no close for it, so type the entry and stop yourself.'}
+    save();compute();$('calc').scrollIntoView({behavior:'smooth',block:'start'});
+  }
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-load]');if(b)loadRow(b.getAttribute('data-load'))});
+  $('volOnly').addEventListener('change',renderBoard);
+  $('usePaste').addEventListener('click',function(){
+    var out=[];
+    $('pasteBox').value.split(/\r?\n/).forEach(function(line){
+      var m=line.match(/^\s*\$?([A-Za-z][A-Za-z.\-]{0,5})(?:[\s,;\t]+([\d.]+))?(?:[\s,;\t]+([+\-]?[\d.]+)%?)?/);
+      if(m&&out.length<20)out.push({t:m[1].toUpperCase(),n:'',p:m[2]?parseFloat(m[2]):null,c:m[3]?parseFloat(m[3]):null,rv:null,tier:'move',w:'From your pasted list.'});
+    });
+    if(!out.length){$('boardMsg').textContent='No tickers found. Put one ticker per line, for example: NVDA 138.81 -7.8';return}
+    board=out;custom=true;$('boardMsg').textContent='';state.board=out;save();renderBoard();
+  });
+  $('useSnap').addEventListener('click',function(){board=SNAP;custom=false;liveStamp='';state.board=null;state.liveStamp='';$('boardMsg').textContent='';save();renderBoard()});
+  if(state.board&&state.board.length){board=state.board;custom=true}
+  renderBoard();
+
+  /* ---- Updates: the page cannot fetch other sites, so these copy a request for the chat, where Claude reads free web sources and republishes ---- */
+  $('loadFile').addEventListener('click',function(){$('fileIn').click()});
+  $('fileIn').addEventListener('change',function(e){
+    var f=e.target.files&&e.target.files[0];if(!f)return;
+    f.text().then(function(txt){
+      var d=null;try{d=JSON.parse(txt)}catch(x){}
+      if(d&&Array.isArray(d.rows)){
+        var n=function(x){x=parseFloat(x);return isFinite(x)?x:null};
+        var ok={vol:1,tech:1,cat:1,move:1};
+        var rows=d.rows.map(function(r){return {t:String(r.t||'').toUpperCase().slice(0,8),n:String(r.n||''),p:n(r.p),c:n(r.c),rv:n(r.rv),atr:n(r.atr),tier:ok[r.tier]?r.tier:'move',w:String(r.w||'')}}).filter(function(r){return r.t});
+        if(!rows.length){$('boardMsg').textContent='The file loaded, but no stock passed the screen. Try again after the next trading session, or screen a list of your own.';return}
+        board=rows.slice(0,20);custom=true;liveStamp='From your data file, '+(d.asof||'date unknown')+' ('+(d.source||'source unknown')+')';
+        state.board=board;state.liveStamp=liveStamp;save();renderBoard();
+        $('boardMsg').textContent='Loaded '+rows.length+' names'+(d.universe?' from '+d.universe+' screened stocks':'')+'. '+(d.screen?d.screen+'.':'');
+      }else{$('pasteBox').value=txt;$('usePaste').click()}
+    }).catch(function(){$('boardMsg').textContent='Could not read that file. Pick the desk-data.json the updater wrote.'});
+    e.target.value='';
+  });
+
+  /* ---- Auto feed: desk-data.json is rewritten by the scheduled GitHub workflow and served next to this page ---- */
+  var feedDoc=null,quotes=state.quotes||{};
+  function ago(iso){var m=Math.max(0,Math.round((Date.now()-new Date(iso).getTime())/60000));
+    if(m<2)return 'just now';if(m<90)return m+' min ago';var h=Math.round(m/60);return h<48?h+' h ago':Math.round(h/24)+' days ago'}
+  function stampText(){return feedDoc?('Auto feed from Yahoo Finance, updated '+ago(feedDoc.asof_iso)+' ('+feedDoc.universe+' stocks screened)'):''}
+  function applyFeed(d){
+    var n=function(x){x=parseFloat(x);return isFinite(x)?x:null},ok={vol:1,tech:1,cat:1,move:1};
+    var rows=(d.rows||[]).map(function(r){return {t:String(r.t||'').toUpperCase().slice(0,8),n:String(r.n||''),p:n(r.p),c:n(r.c),rv:n(r.rv),atr:n(r.atr),tier:ok[r.tier]?r.tier:'tech',w:String(r.w||'')}}).filter(function(r){return r.t});
+    feedDoc=d;quotes=d.quotes||{};state.quotes=quotes;
+    if(rows.length){board=rows.slice(0,10);custom=true;liveStamp=stampText();state.board=board;state.liveStamp=liveStamp;save();renderBoard()}
+    else{$('boardMeta').textContent=stampText()+', no stock passed the screen';$('boardMsg').textContent='Nothing passed the screen at the last update. That is normal on a quiet or falling market.'}
+    var age=(Date.now()-new Date(d.asof_iso).getTime())/3600000;
+    $('boardMeta').style.color=age>26?'var(--bad)':'';
+  }
+  function loadFeed(manual){
+    return fetch('desk-data.json?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})
+      .then(function(d){applyFeed(d);if(manual)$('boardMsg').textContent='Refreshed.'})
+      .catch(function(){$('boardMsg').textContent='No feed found next to this page yet, so the snapshot is showing. Once the scheduled update has run once on GitHub, this fills in by itself.'});
+  }
+  $('refreshFeed').addEventListener('click',function(){loadFeed(true)});
+  $('liveQuote').addEventListener('click',function(){
+    var tk=tkr(),q=quotes[tk];
+    if(!q){$('quoteMsg').textContent=tk+' is not in the screened list. Add it to tickers.txt in your repository and it will be priced at the next update.';return}
+    $('entry').value=q.p.toFixed(2);if(q.atr)$('stop').value=(Math.round((q.p-q.atr)*100)/100).toFixed(2);
+    save();compute();
+    $('quoteMsg').textContent=tk+' last close '+q.p.toFixed(2)+' ('+(q.c>=0?'+':'')+q.c.toFixed(2)+'% on the day), feed updated '+(feedDoc?ago(feedDoc.asof_iso):'earlier')+'. Entry set to it'+(q.atr?' and a placeholder stop one ATR ('+q.atr.toFixed(2)+') below':'')+'. Replace both with your real levels.';
+  });
+  setInterval(function(){if(document.visibilityState==='visible')loadFeed(false)},300000);
+  setInterval(function(){if(feedDoc&&custom&&liveStamp.indexOf('Auto feed')===0){liveStamp=stampText();$('boardMeta').textContent=liveStamp}},60000);
+  loadFeed(false);
+
+  build();compute();
+})();
+</script>
+</body>
+</html>
