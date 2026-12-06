@@ -14,8 +14,10 @@ Desk page with the "Load data file" button.
 Standard library only, Python 3.8 or newer. Free Yahoo data is unofficial, delayed and
 can lag: use it to find names to look at, not to time an order. Not financial advice.
 """
-import argparse, json, os, sys, time, urllib.request, urllib.error
-from datetime import datetime, timezone
+import argparse, json, os, re, sys, time, urllib.request, urllib.error, urllib.parse
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timedelta, timezone
 
 UNIVERSE = """AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO ORCL AMD NFLX CRM ADBE INTC CSCO QCOM TXN MU AMAT
 PLTR UBER SHOP SNOW PANW CRWD FTNT NOW DDOG ZS NET DOCU S TEAM WDAY INTU
@@ -64,6 +66,54 @@ def fetch(sym, offline=None):
         except Exception:
             continue
     return None
+
+
+TAGS = [("earnings", r"earnings|revenue|guidance|quarter|eps\b|outlook|results"),
+        ("analyst", r"upgrade|downgrade|price target|initiates|analyst|rating"),
+        ("deal", r"acqui|merger|buyout|takeover|deal\b|partnership|contract"),
+        ("halt", r"halt|suspend|delist"),
+        ("regulatory", r"sec\b|fda|lawsuit|probe|investigat|antitrust|fine\b|approval|recall"),
+        ("macro", r"fed\b|inflation|tariff|rates?\b|jobs report|cpi\b|oil prices")]
+
+
+def tag_of(title):
+    for name, pat in TAGS:
+        if re.search(pat, title, re.I):
+            return name
+    return "news"
+
+
+def fetch_news(sym, hours, offline=None):
+    """Free Yahoo Finance headline RSS for one ticker; returns items from the last `hours` hours, newest first."""
+    try:
+        if offline:
+            p = os.path.join(offline, "news-%s.xml" % sym)
+            if not os.path.exists(p):
+                return []
+            raw = open(p, "rb").read()
+        else:
+            url = "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%s&region=US&lang=en-US" % urllib.parse.quote(sym)
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                raw = r.read()
+        root = ET.fromstring(raw)
+    except Exception:
+        return []
+    cut = datetime.now(timezone.utc) - timedelta(hours=hours)
+    out = []
+    for it in root.iter("item"):
+        title = (it.findtext("title") or "").strip()
+        link = (it.findtext("link") or "").strip()
+        try:
+            when = parsedate_to_datetime(it.findtext("pubDate"))
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+        if title and link.startswith("http") and when >= cut:
+            out.append({"h": title[:200], "u": link, "t": when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "g": tag_of(title)})
+    out.sort(key=lambda x: x["t"], reverse=True)
+    return out[:6]
 
 
 def bars(doc):
@@ -149,6 +199,7 @@ def main():
     ap.add_argument("--extra", help="file of extra tickers (one per line) added to whatever list is used")
     ap.add_argument("--top", type=int, default=10, help="names kept per market (US, HK, AU)")
     ap.add_argument("--out", default="desk-data.json")
+    ap.add_argument("--news-hours", type=int, default=24, help="keep headlines from this many hours back (the page shows the last 12 by default)")
     ap.add_argument("--offline", help="folder of saved yahoo-<TICKER>.json files (for testing)")
     a = ap.parse_args()
     if a.tickers:
@@ -182,12 +233,19 @@ def main():
         got = build_rows(sub, a.top, m)
         rows += got
         mk[m] = {"universe": len(sub), "passed": len(got)}
+    news = {}
+    for r in rows:
+        items = fetch_news(r["t"], a.news_hours, a.offline)
+        if items:
+            news[r["t"]] = items
+        if not a.offline:
+            time.sleep(0.3)
     now = datetime.now(timezone.utc)
     quotes = {x["t"]: {"p": x["p"], "c": x["c"], "rv": x["rv"], "atr": x["atr"]} for x in stats}
     doc = {"asof": now.strftime("%Y-%m-%d %H:%M UTC"), "asof_iso": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
            "source": "Yahoo Finance daily bars (free, unofficial, delayed)",
            "universe": len(stats), "screen": "Close above 20-day average, RSI 50 to 75, volume at least 1.2x its 20-day average, ranked by relative volume",
-           "markets": mk, "rows": rows, "quotes": quotes}
+           "markets": mk, "news": news, "rows": rows, "quotes": quotes}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w") as f:
         json.dump(doc, f, indent=1)
