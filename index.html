@@ -103,6 +103,21 @@ details.paste{margin-top:12px;border:1px solid var(--line);border-radius:8px;pad
 details.paste summary{cursor:pointer;font-size:13.5px}
 details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font:13px var(--mono);color:var(--ink)}
 .msg{font-size:13px;color:var(--accent);min-height:18px;margin-top:6px}
+.nwgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+.nw{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.nw .hd{display:flex;align-items:baseline;gap:8px}
+.nw .hd b{font:600 15px var(--mono)}
+.nw ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.nw li{font-size:13.5px;line-height:1.35}
+.nw li a{color:var(--ink);text-decoration:none}
+.nw li a:hover{color:var(--accent);text-decoration:underline}
+.nw li small{display:block;color:var(--mute);font-size:11.5px;font-family:var(--mono);margin-top:1px}
+.nw .none{color:var(--mute);font-size:13px}
+.nw .ghost{align-self:flex-start;margin-top:2px}
+.pill.nws{background:var(--bg);color:var(--mute);border:1px solid var(--line)}
+.pill.earnings,.pill.analyst,.pill.deal{background:var(--accent-soft);color:var(--accent)}
+.pill.halt,.pill.regulatory{background:var(--bad-soft);color:var(--bad)}
+.pill.macro{background:var(--warn-soft);color:var(--warn)}
 .tabs{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
 .tab{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer;font-size:13.5px}
 .tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -135,6 +150,17 @@ details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;bor
     <textarea id="pasteBox" spellcheck="false" placeholder="NVDA 138.81 -7.8&#10;AMD 142.10 -4.1"></textarea>
     <div class="tools" style="margin-top:8px"><button class="btn" type="button" id="usePaste">Use my list</button><button class="ghost" type="button" id="useSnap">Back to the snapshot</button></div>
   </details>
+</section>
+
+<section class="sec" id="news">
+  <h2>News monitor</h2>
+  <p class="lede">Free Yahoo Finance headlines for each stock on the board above, newest first and tagged. It follows the market tab and filters you picked. The page cannot read SEC 8-K filings, so use the button on a card to copy the /trader-news command for the full check in your chat.</p>
+  <div class="tools">
+    <label class="sel">Window <select id="nwWin"><option value="6">Last 6 hours</option><option value="12" selected>Last 12 hours</option><option value="24">Last 24 hours</option></select></label>
+    <label><input type="checkbox" id="nwOnly"> Only stocks with news</label>
+    <span class="mini" id="nwMeta" style="margin:0"></span>
+  </div>
+  <div class="nwgrid" id="nwGrid"></div>
 </section>
 
 <section class="sec" id="calc">
@@ -369,10 +395,31 @@ details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;bor
     entry:'/trader-entry Check '+tk+' for an opening-range breakout entry.',
     tm:'/trader-timemachine Run the time machine on my '+tk+' plan.',
     alert:'/trader-alerts Alert me if '+tk+' hits my stop or target.'}[a]}
+  var NWTAG={earnings:'earnings',analyst:'analyst',deal:'deal',halt:'halt',regulatory:'regulatory',macro:'macro',news:'nws'};
+  function safeUrl(u){return /^https?:\/\//i.test(u||'')?u:'#'}
+  function renderNews(rows){
+    var grid=$('nwGrid');if(!grid)return;
+    var nd=(typeof feedDoc!=='undefined'&&feedDoc&&feedDoc.news)?feedDoc.news:null;
+    var hrs=parseFloat($('nwWin').value)||12,cut=Date.now()-hrs*3600000,only=$('nwOnly').checked;
+    if(!nd){grid.innerHTML='<div class="nw"><span class="none">News arrives with the automatic feed. It is not in the snapshot or in a pasted list.</span></div>';$('nwMeta').textContent='';return}
+    var cards=rows.map(function(r){
+      var items=(nd[r.t]||[]).filter(function(x){return new Date(x.t).getTime()>=cut});
+      return {r:r,items:items}}).filter(function(c){return !only||c.items.length});
+    $('nwMeta').textContent='Headlines as of the feed update, '+ago(feedDoc.asof_iso)+'.';
+    grid.innerHTML=cards.map(function(c){
+      var r=c.r,chg=r.c==null?'':'<span class="'+(r.c>=0?'up':'dn')+' num">'+(r.c>=0?'+':'')+r.c.toFixed(2)+'%</span>';
+      var list=c.items.length?'<ul>'+c.items.map(function(x){
+        var g=NWTAG[x.g]||'nws';
+        return '<li><span class="pill '+g+'">'+esc(x.g||'news')+'</span> <a href="'+esc(safeUrl(x.u))+'" target="_blank" rel="noopener noreferrer">'+esc(x.h)+'</a><small>'+ago(x.t)+'</small></li>'}).join('')+'</ul>'
+        :'<span class="none">No headlines in the last '+hrs+' hours.</span>';
+      return '<article class="nw"><div class="hd"><b>'+esc(r.t)+'</b>'+chg+'<small style="color:var(--mute)">'+(r.n?esc(r.n):'')+'</small></div>'+list+
+        '<button class="ghost" type="button" data-nws="'+esc(r.t)+'">Copy /trader-news command</button></article>'}).join('')||'<div class="nw"><span class="none">No stocks to show. Loosen the board filters or untick the news filter.</span></div>';
+  }
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-nws]');if(b)copy('/trader-news Check the news on '+b.getAttribute('data-nws')+' over the last '+($('nwWin').value||12)+' hours.',b)});
   function renderBoard(){
     var vmin=parseFloat($('volSel').value)||0,bs=$('basisSel').value,act=$('actSel').value;
     var rows=board.filter(function(r){return (curMk==='ALL'||mk(r)===curMk)&&(!vmin||(r.rv!=null&&r.rv>=vmin))&&(!bs||r.tier===bs)});
-    renderTabs();
+    renderTabs();renderNews(rows);
     $('boardRows').innerHTML=rows.map(function(r,i){
       var chg=r.c==null?'—':'<span class="'+(r.c>=0?'up':'dn')+'">'+(r.c>=0?'+':'')+r.c.toFixed(2)+'%</span>';
       return '<tr><td class="rk">'+(i+1)+'</td><td class="tk"><b>'+esc(r.t)+'</b>'+'<small>'+(r.n?esc(r.n)+' · ':'')+mk(r)+'</small>'+'</td>'+
@@ -397,7 +444,7 @@ details.paste textarea{width:100%;min-height:90px;margin-top:8px;padding:8px;bor
   document.addEventListener('click',function(e){var b=e.target.closest('[data-load]');if(!b)return;var a=$('actSel').value,sym=b.getAttribute('data-load');
     if(a==='size'){loadRow(sym);return}
     var cmd=actCmd(a,sym);copy(cmd,b);$('boardMsg').textContent='Copied: '+cmd+'  Paste it in your Claude chat. The trader skills read US data best, so HK and AU names may return less.'});
-  ['volSel','basisSel','actSel'].forEach(function(i){$(i).addEventListener('change',renderBoard)});
+  ['volSel','basisSel','actSel','nwWin','nwOnly'].forEach(function(i){$(i).addEventListener('change',renderBoard)});
   $('usePaste').addEventListener('click',function(){
     var out=[];
     $('pasteBox').value.split(/\r?\n/).forEach(function(line){
