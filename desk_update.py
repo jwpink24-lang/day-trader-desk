@@ -132,6 +132,16 @@ def bars(doc):
     return meta.get("longName") or meta.get("shortName") or "", rows
 
 
+def is_partial(doc):
+    """True while the exchange is in its regular session, so the last daily bar is today's unfinished bar."""
+    try:
+        res = doc["chart"]["result"][0]
+        reg = res["meta"]["currentTradingPeriod"]["regular"]
+        return reg["start"] <= time.time() < reg["end"] and res["timestamp"][-1] >= reg["start"]
+    except Exception:
+        return False
+
+
 def rsi(closes, n=14):
     if len(closes) <= n:
         return None
@@ -158,22 +168,25 @@ def atr(rows, n=14):
     return sum(trs[-n:]) / n
 
 
-def analyse(sym, name, rows):
-    if len(rows) < 30:
+def analyse(sym, name, rows, partial=False):
+    """partial=True: the last bar is today's unfinished session. Price and day move use it, but volume is
+    judged on the last full session so a half-done day is not compared with full days."""
+    if len(rows) < 32:
         return None
     closes = [r[0] for r in rows]
     vols = [r[3] for r in rows]
     last, prev = closes[-1], closes[-2]
-    base = vols[-21:-1]
+    vref = vols[-2] if partial else vols[-1]
+    base = vols[-22:-2] if partial else vols[-21:-1]
     if not base or sum(base) == 0:
         return None
     sma20 = sum(closes[-20:]) / 20
     hi20 = max(r[1] for r in rows[-21:-1])
     return {
         "t": sym, "n": name, "p": round(last, 2), "c": round((last / prev - 1) * 100, 2),
-        "rv": round(vols[-1] / (sum(base) / len(base)), 2), "atr": round(atr(rows) or 0, 2) or None,
+        "rv": round(vref / (sum(base) / len(base)), 2), "live": bool(partial), "atr": round(atr(rows) or 0, 2) or None,
         "rsi": round(rsi(closes) or 0, 1), "above20": last > sma20, "near_high": last >= hi20 * 0.99,
-        "vol": int(vols[-1]),
+        "vol": int(vref),
     }
 
 
@@ -182,7 +195,8 @@ def build_rows(stats, top, mkt="US"):
     ok.sort(key=lambda s: s["rv"], reverse=True)
     out = []
     for s in ok[:top]:
-        bits = ["Above its 20-day average", "RSI %.0f" % s["rsi"], "volume %.1fx its 20-day average" % s["rv"]]
+        bits = ["Above its 20-day average", "RSI %.0f" % s["rsi"],
+                "volume %.1fx its 20-day average%s" % (s["rv"], " (last full session, market open now)" if s.get("live") else "")]
         if s["near_high"]:
             bits.append("within 1% of its 20-day high")
         if s["atr"]:
@@ -218,7 +232,7 @@ def main():
         except Exception:
             doc = None
         name, rows = bars(doc) if doc else (None, [])
-        s = analyse(sym, name or "", rows) if rows else None
+        s = analyse(sym, name or "", rows, is_partial(doc) if doc else False) if rows else None
         (stats.append(s) if s else failed.append(sym))
         print("\r%d/%d %s   " % (i, len(syms), sym), end="", file=sys.stderr)
         if not a.offline:
